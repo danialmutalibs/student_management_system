@@ -1,7 +1,9 @@
 import NextAuth from "next-auth";
-import { NextRequest, NextResponse } from "next/server";
-
+import { withAuth } from 'next-auth/middleware';
+import { type NextRequest, NextResponse } from "next/server";
+import { getToken } from "next-auth/jwt";
 import authConfig from "@/auth.config";
+
 import {
   AFTER_LOGIN_URL,
   apiAuthPrefix,
@@ -9,64 +11,44 @@ import {
   publicRoutes,
 } from "@/routes";
 
+
+
+// Initialize the auth middleware
 const { auth } = NextAuth(authConfig);
 
-export default auth(async (req) => {
-  const { nextUrl } = req;
-  const isLoggedIn = !!req.auth;
-  const isApiAuthRoute = nextUrl.pathname.startsWith(apiAuthPrefix);
-  const isPublicRoute = publicRoutes.includes(nextUrl.pathname);
-  const isAuthRoute = authRoutes.includes(nextUrl.pathname);
-  if (
-    req.nextUrl.pathname.startsWith("/admin") &&
-    req.auth?.user.role !== "ADMIN"
-  ) {
-    return NextResponse.rewrite(new URL("/_error", req.url));
+type AuthSession = {
+  user?: {
+    name?: string
+    email?: string
+    role?: string
   }
-  if (
-    req.nextUrl.pathname.startsWith("/teacher") &&
-    req.auth?.user.role !== "TEACHER"
-  ) {
-    return NextResponse.rewrite(new URL("/_error", req.url));
-  }
-  if (
-    req.nextUrl.pathname.startsWith("/student") &&
-    req.auth?.user.status !== "ACTIVE"
-  ) {
-    return NextResponse.rewrite(new URL("/_error", req.url));
-  }
-  if (
-    req.nextUrl.pathname.startsWith("/home") &&
-    req.auth?.user.status !== "ACTIVE"
-  ) {
-    return NextResponse.redirect(new URL("/inActive", req.url));
+}
+
+declare module 'next-auth' {
+  interface Session extends AuthSession {}
+}
+
+export async function middleware(req: NextRequest) {
+  const token = await getToken({ req, secret: process.env.NEXTAUTH_SECRET });
+
+  if (!token) {
+    return NextResponse.redirect(new URL("/api/auth/signin", req.url));
   }
 
-  if (isApiAuthRoute) {
-    return null;
-  }
+  return NextResponse.next();
+}
 
-  if (isAuthRoute) {
-    if (isLoggedIn) {
-      return Response.redirect(new URL(AFTER_LOGIN_URL, nextUrl));
-    }
-    return null;
-  }
-
-  if (!isLoggedIn && !isPublicRoute) {
-    return Response.redirect(new URL(`/auth/login`, nextUrl));
-  }
-
-  return null;
+export default withAuth({
+  pages: {
+    signIn: '/auth/login',
+  },
 });
 
-// Optionally, don't invoke Middleware on some paths
 export const config = {
-  matcher: [
-    "/((?!.+\\.[\\w]+$|_next).*)",
-    "/",
-    "/(api|trpc)(.*)",
-    "/admin",
-    "/teacher",
-  ],
+  matcher: ['/protected/:path*'],
 };
+
+
+
+// Now wrap your middleware with the correct signature
+
